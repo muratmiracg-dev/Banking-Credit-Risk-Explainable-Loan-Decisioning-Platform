@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- Reason codes now describe the applicant's own data. Batch and API explanations ranked every
+  one-hot column separately, so a column the applicant does not have (value 0 versus its
+  development mean) could become a "risk-up" reason: 19,838 of 48,260 committed out-of-time
+  reason codes (9,572 of 12,065 applications) cited a category the applicant did not hold, e.g.
+  `income_verified = Verified` for an unverified applicant. Contributions are now summed per
+  application field (still exact, additive Linear SHAP) and categorical reasons carry the
+  applicant's value; `oot_local_reason_codes.csv.gz` is regenerated. PD, scores, bands and
+  recommendations are unchanged.
 - Monitoring had no calibration check, so every OOT month was GREEN although the model
   under-predicts defaults in 10 of 12 months (observed 18.8% vs predicted 15.9%,
   actual-to-expected 1.19; up to 1.39 in March 2025), understating expected loss. Monthly

@@ -13,23 +13,8 @@ import numpy as np
 import pandas as pd
 
 from credit_risk.config import load_config
+from credit_risk.explainability import group_by_input_feature, reason_label, top_reason_indices
 from credit_risk.policy import pd_to_score, recommendation, risk_band
-
-
-def _friendly_name(transformed_name: str) -> str:
-    value = transformed_name.replace("num__", "").replace("cat__", "")
-    categorical = [
-        "employment_type",
-        "housing_status",
-        "income_verified",
-        "channel",
-        "region",
-        "purpose",
-    ]
-    for feature in sorted(categorical, key=len, reverse=True):
-        if value.startswith(f"{feature}_"):
-            return f"{feature} = {value[len(feature) + 1 :]}"
-    return value
 
 
 def _reason_code(feature: str, direction: str) -> str:
@@ -64,16 +49,11 @@ class ScoringService:
         )[0]
         coefficients = self.model.named_steps["classifier"].coef_[0]
         contributions = (transformed - self.shap_state["background_mean"]) * coefficients
-        order = np.argsort(contributions)[::-1]
-        positive = [index for index in order if contributions[index] > 0][:4]
-        if len(positive) < 4:
-            positive.extend(
-                [index for index in order if index not in positive][: 4 - len(positive)]
-            )
+        groups, grouped = group_by_input_feature(self.shap_state["feature_names"], contributions)
         reasons = []
-        for rank, index in enumerate(positive, start=1):
-            feature = _friendly_name(str(self.shap_state["feature_names"][index]))
-            contribution = float(contributions[index])
+        for rank, index in enumerate(top_reason_indices(grouped[0], 4), start=1):
+            feature = reason_label(groups[index], application)
+            contribution = float(grouped[0][index])
             direction = "RISK_UP" if contribution >= 0 else "RISK_DOWN"
             reasons.append(
                 {

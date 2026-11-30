@@ -37,6 +37,55 @@ def _reason_code(name: str, direction: str) -> str:
     return f"{direction}_{cleaned}"
 
 
+def input_feature(transformed_name: str) -> str:
+    """Return the application field a transformed (scaled or one-hot) column comes from."""
+    name = transformed_name.replace("num__", "", 1).replace("cat__", "", 1)
+    if transformed_name.startswith("cat__"):
+        for feature in sorted(CATEGORICAL_FEATURES, key=len, reverse=True):
+            if name.startswith(f"{feature}_"):
+                return feature
+    return name
+
+
+def group_by_input_feature(
+    feature_names: np.ndarray | list[str], shap_values: np.ndarray
+) -> tuple[list[str], np.ndarray]:
+    """Sum transformed-column SHAP values into one value per application field.
+
+    One-hot columns of a categorical field share its contribution. Ranking them
+    separately produced reasons such as "income_verified = Verified, RISK_UP" for an
+    unverified applicant (the column the applicant does *not* have, versus its mean).
+    The sum over a field's columns is still an exact, additive Linear SHAP value.
+    """
+    values = np.atleast_2d(np.asarray(shap_values, dtype=float))
+    groups = [input_feature(str(name)) for name in feature_names]
+    if len(groups) != values.shape[1]:
+        raise ValueError("One feature name is required per SHAP column")
+    order = list(dict.fromkeys(groups))
+    index = {name: position for position, name in enumerate(order)}
+    grouped = np.zeros((values.shape[0], len(order)))
+    for column, name in enumerate(groups):
+        grouped[:, index[name]] += values[:, column]
+    return order, grouped
+
+
+def reason_label(feature: str, application: pd.Series | dict[str, object]) -> str:
+    """Name a reason after the applicant's own value for categorical fields."""
+    if feature in CATEGORICAL_FEATURES:
+        value = application.get(feature)
+        shown = "missing" if value is None or pd.isna(value) else str(value)
+        return f"{feature} = {shown}"
+    return feature
+
+
+def top_reason_indices(contributions: np.ndarray, top_n: int) -> list[int]:
+    """Risk-increasing contributions first, padded with the next largest ones."""
+    order = [int(index) for index in np.argsort(contributions, kind="stable")[::-1]]
+    chosen = [index for index in order if contributions[index] > 0][:top_n]
+    chosen.extend([index for index in order if index not in chosen][: top_n - len(chosen)])
+    return chosen
+
+
 def explain_logistic(
     model: Pipeline,
     development_frame: pd.DataFrame,
@@ -77,17 +126,16 @@ def explain_logistic(
         .sort_values("mean_abs_shap_log_odds", ascending=False)
         .reset_index(drop=True)
     )
+    groups, grouped_values = group_by_input_feature(feature_names, shap_values)
     rows: list[dict[str, object]] = []
+    records = scored_frame[features].to_dict("records")
     for row_position, (application_id, pd_value) in enumerate(
         zip(scored_frame["application_id"], probability, strict=True)
     ):
-        order = np.argsort(shap_values[row_position])[::-1]
-        positive = [idx for idx in order if shap_values[row_position, idx] > 0][:top_n]
-        if len(positive) < top_n:
-            positive.extend([idx for idx in order if idx not in positive][: top_n - len(positive)])
-        for rank, index in enumerate(positive, start=1):
-            feature = _friendly_name(str(feature_names[index]))
-            value = float(shap_values[row_position, index])
+        contributions = grouped_values[row_position]
+        for rank, index in enumerate(top_reason_indices(contributions, top_n), start=1):
+            feature = reason_label(groups[index], records[row_position])
+            value = float(contributions[index])
             direction = "RISK_UP" if value >= 0 else "RISK_DOWN"
             rows.append(
                 {
