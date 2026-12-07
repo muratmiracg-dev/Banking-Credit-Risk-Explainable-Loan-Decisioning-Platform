@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- The governance PDF, executive deck and workbook still described the PDs as calibrated after
+  the A/E monitoring check (VAL-09) found OOT under-prediction (A/E 1.19; 4 RED, 6 AMBER,
+  2 GREEN months): the workbook showed every month GREEN, and its executive summary quoted the
+  maximum demographic parity difference as 0.4% instead of 36.7%. The PDF builder now reports
+  A/E and the months by status on the executive summary, monitoring page and validation table;
+  the deck (slides 2, 5, 9, 16 and 19) and workbook (monthly alerts, calibration and fairness
+  findings) are corrected in place because their builders are not runnable in CI.
+  `tests/test_governance_report.py` checks all three against `artifacts/`; every check fails
+  on the previous files. `pypdf` is pinned in `requirements-dev.txt` for that test.
 - Reason codes now describe the applicant's own data. Batch and API explanations ranked every
   one-hot column separately, so a column the applicant does not have (value 0 versus its
   development mean) could become a "risk-up" reason: 19,838 of 48,260 committed out-of-time
