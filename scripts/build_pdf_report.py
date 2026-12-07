@@ -46,6 +46,13 @@ executive = json.loads((ROOT / "artifacts/metrics/executive_summary.json").read_
 comparison = pd.read_csv(ROOT / "artifacts/metrics/model_comparison.csv")
 risk_bands = pd.read_csv(ROOT / "artifacts/metrics/risk_band_summary.csv")
 monitoring = pd.read_csv(ROOT / "artifacts/monitoring/monthly_monitoring.csv")
+_months_by_status = executive["monitoring_months_by_status"]
+status_counts = (
+    ", ".join(
+        f"{_months_by_status.get(status, 0)} {status}" for status in ("RED", "AMBER", "GREEN")
+    )
+    + " months"
+)
 fairness = pd.read_csv(ROOT / "artifacts/metrics/fairness_summary.csv")
 shap = pd.read_csv(ROOT / "artifacts/explanations/global_linear_shap_importance.csv")
 quality = pd.read_csv(ROOT / "artifacts/metrics/data_quality_checks.csv")
@@ -379,9 +386,10 @@ y = section_label(c, "Management conclusion", MARGIN, y, CONTENT_WIDTH)
 y = paragraph(
     c,
     "The platform demonstrates a complete model-risk pattern: reproducible synthetic data, "
-    "temporal development and validation, an interpretable champion, calibrated PDs, explicit "
-    "policy thresholds, exact additive Linear SHAP, fairness diagnostics and monthly monitoring. "
-    "The age-band allocation gap is intentionally surfaced as a governance blocker.",
+    "temporal development and validation, an interpretable champion, explicit policy "
+    "thresholds, exact additive Linear SHAP, fairness diagnostics and monthly monitoring. "
+    "Out-of-time PD under-prediction and the age-band allocation gap are surfaced as "
+    "governance blockers.",
     MARGIN,
     y,
     CONTENT_WIDTH,
@@ -391,6 +399,7 @@ y = bullet_list(
     c,
     [
         f"Out-of-time ROC AUC is {executive['oot_roc_auc']:.3f}; calibration slope is {executive['oot_calibration_slope']:.3f}.",
+        f"PDs under-predict OOT defaults: observed {executive['oot_default_rate']:.1%} vs predicted {executive['oot_mean_predicted_pd']:.1%} (A/E {executive['oot_actual_to_expected_defaults']:.2f}); {status_counts}.",
         f"Approve recommendations cover {executive['approval_rate']:.1%} of OOT applications; their observed default rate is {executive['approved_observed_default_rate']:.1%}.",
         f"Linear SHAP reconstructs model log-odds with maximum error {executive['linear_shap_max_additivity_error']:.2e}.",
         f"The maximum demographic parity difference is {executive['fairness_max_demographic_parity_difference']:.1%}; governance review is required.",
@@ -939,20 +948,40 @@ draw_image(
 kpi_card(
     c,
     MARGIN + 117 * mm,
-    170 * mm,
+    184 * mm,
     49 * mm,
     "Max score PSI",
     f"{executive['maximum_monthly_score_psi']:.3f}",
     "Warning 0.10",
     GREEN,
 )
-kpi_card(c, MARGIN + 117 * mm, 132 * mm, 49 * mm, "Months", f"{len(monitoring)}", "2025 OOT", BLUE)
+kpi_card(
+    c,
+    MARGIN + 117 * mm,
+    146 * mm,
+    49 * mm,
+    "OOT actual / expected",
+    f"{executive['oot_actual_to_expected_defaults']:.2f}",
+    "AMBER >= 0.10, RED >= 0.20 off 1",
+    RED if _months_by_status.get("RED", 0) else GREEN,
+)
+kpi_card(
+    c,
+    MARGIN + 117 * mm,
+    108 * mm,
+    49 * mm,
+    "Months by status",
+    f"{_months_by_status.get('RED', 0)} RED",
+    f"{_months_by_status.get('AMBER', 0)} AMBER, {_months_by_status.get('GREEN', 0)} GREEN of {len(monitoring)}",
+    BLUE,
+)
 y = 96 * mm
 y = section_label(c, "Monitoring controls", MARGIN, y, CONTENT_WIDTH)
 bullet_list(
     c,
     [
         "Monthly ROC AUC, Brier, observed default rate and approval recommendation rate.",
+        "Calibration: expected vs observed defaults, A/E ratio and binomial z-score (|z| >= 1.96).",
         "Score PSI plus bureau-score and DTI population-stability diagnostics.",
         "Green, amber and red triage with explicit investigation and rollback guidance.",
         "API throughput, latency, errors and availability exposed to Prometheus.",
@@ -1117,6 +1146,11 @@ validation_table = [
         "Below 0.10 warning",
     ],
     [
+        "PD calibration (A/E)",
+        f"{executive['oot_actual_to_expected_defaults']:.2f}; {_months_by_status.get('RED', 0)} RED months",
+        "Recalibrate before EL use",
+    ],
+    [
         "Fairness",
         f"max DP {executive['fairness_max_demographic_parity_difference']:.1%}",
         "Governance review required",
@@ -1124,8 +1158,15 @@ validation_table = [
     ["Workbook controls", "8 / 8 PASS", "Formula and source checks pass"],
     ["Slide layout", "20 / 20 PASS", "No overflow detected"],
 ]
-data_table(c, validation_table, MARGIN, y, [56 * mm, 39 * mm, 66 * mm], [10 * mm] + [15 * mm] * 8)
-y -= 136 * mm
+data_table(
+    c,
+    validation_table,
+    MARGIN,
+    y,
+    [56 * mm, 39 * mm, 66 * mm],
+    [10 * mm] + [14 * mm] * (len(validation_table) - 1),
+)
+y -= (14 * (len(validation_table) - 1) + 18) * mm
 y = section_label(c, "Material limitations", MARGIN, y, CONTENT_WIDTH)
 y = bullet_list(
     c,
